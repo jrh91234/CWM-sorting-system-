@@ -632,6 +632,38 @@
         </div>
     </div>
 
+    <!-- Modal ยืนยันการลบงานรอ Sort -->
+    <div id="deleteModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-6 mx-4 border-t-4 border-red-500 transition-all relative">
+            <div class="flex justify-between items-center border-b pb-3 mb-4">
+                <h3 class="text-lg font-bold text-red-700">🗑️ ลบงานรอ Sort</h3>
+                <button type="button" onclick="closeDeleteModal()" class="text-gray-400 hover:text-red-600 text-xl font-bold transition-colors" title="ปิด">✖</button>
+            </div>
+
+            <form id="deleteForm" onsubmit="submitDelete(event)">
+                <input type="hidden" id="delete-job-id">
+
+                <div class="bg-red-50 border border-red-200 rounded-lg p-3 mb-4 text-sm text-gray-800 space-y-1">
+                    <div>รหัสงาน: <b id="delete-job-display"></b></div>
+                    <div>รุ่น: <b id="delete-job-product"></b></div>
+                    <div>อาการ: <b id="delete-job-symptom"></b></div>
+                    <div>จำนวน: <b id="delete-job-qty" class="text-red-700"></b></div>
+                </div>
+                <p class="text-xs text-gray-600 mb-4">งานจะหายจากรายการ และยอดนี้จะไม่ถูกนับเป็นงานรอ Sort อีก</p>
+
+                <div class="mb-4">
+                    <label class="block text-xs font-bold text-gray-600 mb-1">เหตุผลที่ลบ (ไม่บังคับ)</label>
+                    <textarea id="delete-reason" rows="2" class="w-full p-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-red-500" placeholder="เช่น ลงข้อมูลผิด, ลงซ้ำ..."></textarea>
+                </div>
+
+                <div class="flex justify-end gap-3 mt-4 pt-2 border-t border-gray-100">
+                    <button type="button" onclick="closeDeleteModal()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-bold hover:bg-gray-300 transition">ยกเลิก</button>
+                    <button type="submit" id="btn-submit-delete" class="px-5 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition shadow">🗑️ ยืนยันลบ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- เพิ่ม Flatpickr JS สำหรับสร้าง Time Picker 24H -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
@@ -1672,6 +1704,10 @@
                                 <button onclick="openCloseModal('${job.jobId}', '${job.product}')" class="bg-blue-100 hover:bg-blue-200 text-blue-700 py-1.5 rounded text-xs font-bold transition-colors border border-blue-300 shadow-sm w-full">
                                     📤 ส่งยอด QC
                                 </button>
+                                ${job.status === 'Pending' ? `
+                                <button onclick="openDeleteModal('${job.jobId}')" class="bg-red-50 hover:bg-red-100 text-red-700 py-1.5 rounded text-xs font-bold transition-colors border border-red-300 shadow-sm w-full">
+                                    🗑️ ลบ
+                                </button>` : ''}
                             </div>
                         `;
                     } else {
@@ -2275,6 +2311,63 @@
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = "🔄 ยืนยัน Recall";
+            }
+        }
+
+        // ==========================================
+        // ลบงานรอ Sort (เฉพาะงานที่ยังไม่ส่งให้ QC)
+        // ==========================================
+        function openDeleteModal(jobId) {
+            const job = allPendingJobs.find(j => j.jobId === jobId);
+            if (!job) return alert("ไม่พบข้อมูลที่ต้องการลบ");
+
+            const product = String(job.product || '');
+            const model = product.includes(" : ") ? product.split(" : ")[1].trim() : product;
+            const qtyInfo = parseQuantity(job.qty, model);
+
+            document.getElementById('delete-job-id').value = jobId;
+            document.getElementById('delete-job-display').textContent = jobId;
+            document.getElementById('delete-job-product').textContent = product || '-';
+            document.getElementById('delete-job-symptom').textContent = job.symptom || '-';
+            document.getElementById('delete-job-qty').textContent = `${qtyInfo.pcs.toLocaleString()} ชิ้น (${qtyInfo.kg.toFixed(2)} kg)`;
+            document.getElementById('delete-reason').value = "";
+            document.getElementById('deleteModal').classList.remove('hidden');
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('deleteModal').classList.add('hidden');
+        }
+
+        async function submitDelete(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btn-submit-delete');
+            btn.disabled = true;
+            btn.innerHTML = "⏳ กำลังลบ...";
+
+            try {
+                const res = await fetch(SCRIPT_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'DELETE_SORTING',
+                        jobId: document.getElementById('delete-job-id').value,
+                        deletedBy: currentUser.name || currentUser.username,
+                        role: currentUser.role,
+                        reason: document.getElementById('delete-reason').value.trim()
+                    })
+                });
+                const result = await res.json();
+                if (result.status === 'success') {
+                    alert("✅ " + result.message);
+                    closeDeleteModal();
+                    loadSortJobs();
+                } else {
+                    alert("❌ " + result.message);
+                }
+            } catch (err) {
+                alert("❌ เกิดข้อผิดพลาดในการเชื่อมต่อ");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = "🗑️ ยืนยันลบ";
             }
         }
 
